@@ -2,7 +2,7 @@ from __future__ import annotations
 import os
 from datetime import datetime,timezone
 from fastapi import APIRouter,Depends,HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import DateTime,Float,Integer,String,Text,create_engine,select
 from sqlalchemy.orm import DeclarativeBase,Mapped,Session,mapped_column,sessionmaker
 DB=os.getenv("DATABASE_URL","sqlite:///./faleora.db");e=create_engine(DB,future=True,connect_args={"check_same_thread":False} if DB.startswith("sqlite") else {});S=sessionmaker(bind=e,autoflush=False,expire_on_commit=False)
@@ -20,10 +20,10 @@ def dbd():
  d=S()
  try:yield d
  finally:d.close()
-class ProductIn(BaseModel):venue_id:int;name:str;category:str;price:float;station:str="kitchen"
-class ProductUpdate(BaseModel):name:str|None=None;category:str|None=None;price:float|None=None;station:str|None=None;active:int|None=None
-class Line(BaseModel):product_id:int;qty:int=1;notes:str=""
-class OrderIn(BaseModel):venue_id:int;source:str="table";table_ref:str="";items:list[Line]
+class ProductIn(BaseModel):venue_id:int;name:str;category:str;price:float=Field(ge=0,allow_inf_nan=False);station:str="kitchen"
+class ProductUpdate(BaseModel):name:str|None=None;category:str|None=None;price:float|None=Field(default=None,ge=0,allow_inf_nan=False);station:str|None=None;active:int|None=Field(default=None,ge=0,le=1)
+class Line(BaseModel):product_id:int;qty:int=Field(default=1,gt=0,strict=True);notes:str=""
+class OrderIn(BaseModel):venue_id:int;source:str="table";table_ref:str="";items:list[Line]=Field(min_length=1)
 @router.post("/products")
 def product(p:ProductIn,db:Session=Depends(dbd)):
  x=Product(**p.model_dump());db.add(x);db.commit();db.refresh(x);return {"id":x.id}
@@ -35,7 +35,8 @@ def order(p:OrderIn,db:Session=Depends(dbd)):
  o=Order(venue_id=p.venue_id,source=p.source,table_ref=p.table_ref);db.add(o);db.flush();total=0
  for line in p.items:
   pr=db.get(Product,line.product_id)
-  if not pr or pr.venue_id!=p.venue_id:raise HTTPException(400,"Ürün bulunamadı")
+  if not pr or pr.venue_id!=p.venue_id or pr.active!=1:raise HTTPException(400,"Ürün bulunamadı")
+  if not __import__('math').isfinite(pr.price) or pr.price<0:raise HTTPException(400,"Geçersiz ürün fiyatı")
   total+=pr.price*line.qty;db.add(OrderItem(order_id=o.id,product_id=pr.id,name=pr.name,qty=line.qty,unit_price=pr.price,station=pr.station,notes=line.notes))
  o.total=total;o.status="sent";db.commit();db.refresh(o);return {"id":o.id,"total":o.total,"status":o.status}
 @router.get("/kds/{venue_id}/{station}")
