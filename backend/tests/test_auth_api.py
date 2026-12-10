@@ -13,3 +13,12 @@ def test_register_login_me_flow():
  me=client.get("/api/auth/me",headers={"Authorization":"Bearer "+token});assert me.status_code==200 and me.json()["email"]==email
  out=client.post("/api/auth/logout",headers={"Authorization":"Bearer "+token});assert out.status_code==200
  denied=client.get("/api/auth/me",headers={"Authorization":"Bearer "+token});assert denied.status_code==401
+
+
+def test_public_registration_cannot_assign_staff_role_or_tenant():
+ import uuid
+ for role,venue_id in [("venue_owner",None),("venue_manager",123),("cashier",123),("user",123)]:
+  email=f"{uuid.uuid4().hex}@example.test"
+  response=client.post("/api/auth/register",json={"email":email,"password":"strong-pass-123","role":role,"venue_id":venue_id})
+  assert response.status_code==403
+  assert client.post("/api/auth/login",json={"email":email,"password":"strong-pass-123"}).status_code==401
