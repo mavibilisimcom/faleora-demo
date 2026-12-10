@@ -29,7 +29,7 @@ class Login(BaseModel):email:str;password:str
 def register(p:Register,db:Session=Depends(dbd)):
  if len(p.password)<10:raise HTTPException(400,"Şifre en az 10 karakter olmalı")
  if db.scalar(select(Account).where(Account.email==p.email.lower())):raise HTTPException(409,"E-posta kayıtlı")
- if p.role not in {"user","venue_owner","venue_manager","cashier","waiter","kitchen","expo","stock"}:raise HTTPException(400,"Geçersiz rol")
+ if p.role != "user" or p.venue_id is not None:raise HTTPException(403,"Yetkili hesaplar yönetici tarafından oluşturulmalıdır")
  x=Account(email=p.email.lower(),password_hash=ph(p.password),role=p.role,venue_id=p.venue_id);db.add(x);db.commit();db.refresh(x);return {"id":x.id,"role":x.role}
 @router.post("/login")
 def login(p:Login,db:Session=Depends(dbd)):
